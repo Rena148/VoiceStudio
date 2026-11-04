@@ -1,0 +1,13 @@
+# Validation
+
+Local verification of the initial public candidate:
+
+- Native bridge and the selected Graphite / Mint Windows x64 design compile successfully.
+- Automated checks pass for empty-chain PCM processing, gain smoothing, output protection, bypass, dry/wet alignment, zero-delay original monitoring, and independent monitor volume.
+- Driver-owned audio header fields remain preserved.
+- Empty public profiles serialize and validate correctly.
+- The selected design starts with an empty chain and supports tray hide, restore, and explicit exit.
+- Assembly metadata starts at 1.0.0.0; the title is Voice Studio.
+- Separate compatibility probes passed for the locally supplied Basic Noise Gate 1.0.2, Elgato Noise Removal 1.1.2.119, TDR Nova, Elgato De-Esser 1.0.1.133, and Elgato Compressor 1.0.1.142: load, state round trip, finite float processing, and restart. Those plugins are not distributed here.
+
+Preview images use example devices and effects, without opening the microphone. Automated tests and plugin probes do not certify sound quality, every plugin parameter, all hardware, or end-to-end latency. The user confirmed successful Discord routing with the earlier private v2.2 build. End-to-end listening with this exact public executable has not yet been confirmed. CI is configured but has not been run on GitHub yet.

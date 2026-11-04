@@ -1,0 +1,20 @@
+.build/
+.vendor/
+dist/
+artifacts/
+Data/
+**/Data/
+Plugins/
+**/Plugins/
+*.exe
+*.dll
+*.vst3
+*.zip
+*.pdb
+*.obj
+*.lib
+*.exp
+*.tmp
+Last session.json
+Recovered Nova.json
+.vs/
