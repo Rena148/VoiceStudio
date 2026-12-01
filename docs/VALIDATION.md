@@ -1,5 +1,14 @@
 # Validation
 
+## 1.1.0
+
+- Automated checks pass for startup settings, zero monitor volume, device reordering, missing or ambiguous device rejection, and preventing automatic audio start with missing devices.
+- Existing audio, profile, tray and version checks pass with metadata 1.1.0.0.
+- Automatic startup with the saved profile and devices was confirmed manually by the user. A full Windows reboot was not part of that check.
+- New installations have no personal data and automatic startup remains opt-in.
+
+## 1.0.0
+
 Local verification of the initial public candidate:
 
 - Native bridge and the selected Graphite / Mint Windows x64 design compile successfully.

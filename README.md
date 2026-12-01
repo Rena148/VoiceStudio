@@ -2,7 +2,7 @@
 
 A lightweight, native Windows microphone effects host. Arrange your own VST plugins, send processed speech to a virtual cable, and compare original and processed audio in your headphones.
 
-The initial public version is **1.0.0**. The window title stays **Voice Studio**. The interface uses Graphite / Mint.
+The current version is **1.1.0**. The window title stays **Voice Studio**. The interface uses Graphite / Mint.
 
 ## Features
 
@@ -10,6 +10,7 @@ The initial public version is **1.0.0**. The window title stays **Voice Studio**
 - Profile save/load, plugin state restoration, and output trim.
 - Original/processed headphone comparison independent of the output sent to apps.
 - Native system tray: closing the window keeps audio running; Exit stops it.
+- Remember devices and monitoring preferences, with optional Windows sign-in launch and automatic audio startup.
 - Windows Forms UI and a small C++ VST3 bridge; no browser runtime or installer.
 
 ![Graphite / Mint interface preview](docs/graphite.png)
