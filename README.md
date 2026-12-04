@@ -40,7 +40,7 @@
 <p align="center">
   <img src="docs/graphite.png" width="840" alt="Voice Studio 1.2.0 Studio Rack interface in Graphite / Mint showing signal chain, meters, and A/B monitoring">
   <br>
-  <sub>Voice Studio Studio Rack interface (Graphite / Mint) with live peak-hold meters, ordered VST2/VST3 chain, Output Trim, and private A/B monitoring. Preview uses sample devices and effects.</sub>
+  <sub>Voice Studio 1.2.0 (Graphite / Mint) running with a 5-plugin chain, real-time meters, Output Trim, and private A/B monitoring.</sub>
 </p>
 
 <br>

@@ -40,7 +40,7 @@
 <p align="center">
   <img src="docs/graphite.png" width="840" alt="Interfaz Studio Rack de Voice Studio 1.2.0 en Graphite / Mint con cadena de señales, vúmetros y comparación A/B">
   <br>
-  <sub>Interfaz Studio Rack (Graphite / Mint) con vúmetros peak-hold en tiempo real, cadena VST2/VST3 ordenable, Output Trim y escucha privada A/B. La vista previa usa dispositivos y efectos de ejemplo.</sub>
+  <sub>Voice Studio 1.2.0 (Graphite / Mint) con una cadena de 5 plugins, vúmetros en tiempo real, Output Trim y comparación privada A/B.</sub>
 </p>
 
 <br>

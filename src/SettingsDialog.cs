@@ -24,6 +24,14 @@ namespace VoiceStudio {
 
   int S(int px) { return (int)Math.Round(px * scale); }
 
+  protected override CreateParams CreateParams {
+   get {
+    var cp = base.CreateParams;
+    cp.ExStyle |= 0x02000000;
+    return cp;
+   }
+  }
+
   public SettingsDialog(UiTheme currentTheme, StartupSettings startup, Action<UiTheme> themeCallback, Action<AudioBackend> backendCallback, Action prefsCallback) {
    theme = currentTheme ?? UiTheme.Default;
    settings = startup;

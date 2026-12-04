@@ -540,6 +540,13 @@ namespace VoiceStudio {
   }
  }
 
+ sealed class SmoothTableLayoutPanel : TableLayoutPanel {
+  public SmoothTableLayoutPanel() {
+   DoubleBuffered = true;
+   ResizeRedraw = true;
+  }
+ }
+
  sealed class BrandLogoBox : Control {
   UiTheme theme = UiTheme.Default;
   public BrandLogoBox() {

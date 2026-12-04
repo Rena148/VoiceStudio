@@ -56,12 +56,15 @@ static class TestRunner {
     }
     using (var form = new MainWindow(theme, false)) {
      form.Show(); Application.DoEvents();
+     IntPtr hBefore = form.Handle;
      Assert(form.Text == "Voice Studio", "Version leaked into window title");
      Assert(((PluginChain)Field(form, "chain")).Nodes.Count == 0, "Fresh install attempted to load private plugins");
      form.Close();
      Assert(!form.Visible && !form.IsDisposed && ((NotifyIcon)Field(form, "tray")).Visible, "Tray hide failed");
+     Assert(form.Handle == hBefore, "Tray hide recreated window handle");
      form.RestoreFromTray();
      Assert(form.Visible && form.ShowInTaskbar, "Tray restore failed");
+     Assert(form.Handle == hBefore, "Tray restore recreated window handle");
      form.RequestExit();
      Assert(form.IsDisposed, "Explicit exit failed");
     }

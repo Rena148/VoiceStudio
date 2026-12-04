@@ -114,6 +114,14 @@ namespace VoiceStudio {
    UpdateList(0);
   }
 
+  protected override CreateParams CreateParams {
+   get {
+    var cp = base.CreateParams;
+    cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED: render entire window tree off-screen before displaying
+    return cp;
+   }
+  }
+
   protected override void OnHandleCreated(EventArgs e) {
    base.OnHandleCreated(e);
    UiTheme.ApplyDarkTitleBar(Handle);
@@ -130,7 +138,7 @@ namespace VoiceStudio {
   }
 
   void BuildUi() {
-   var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(20, 14, 20, 10), ColumnCount = 1, RowCount = 5 };
+   var root = new SmoothTableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(20, 14, 20, 10), ColumnCount = 1, RowCount = 5 };
    root.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
    root.RowStyles.Add(new RowStyle(SizeType.Absolute, 118));
    root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -146,11 +154,11 @@ namespace VoiceStudio {
    Controls.Add(root);
 
    // 1. Header
-   var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
+   var header = new SmoothTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
    header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
    header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-   var brandPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0) };
+   var brandPanel = new SmoothTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0) };
    brandPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
    brandPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
    var titleRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0), Padding = new Padding(0, 2, 0, 0) };
@@ -182,7 +190,7 @@ namespace VoiceStudio {
 
    // 2. Route Card
    routeCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(14, 10, 14, 8), Margin = new Padding(0, 4, 0, 12) };
-   var routeGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 4 };
+   var routeGrid = new SmoothTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 4 };
    for (int i = 0; i < 3; i++) routeGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
    routeGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
    routeGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
@@ -232,13 +240,13 @@ namespace VoiceStudio {
    root.Controls.Add(routeCard, 0, 1);
 
    // 3. Main Split Workspace
-   var workspace = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
+   var workspace = new SmoothTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
    workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
    workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
 
    // Left: Signal Chain Card
    chainCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(14), Margin = new Padding(0, 0, 10, 0) };
-   var chainGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+   var chainGrid = new SmoothTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
    chainGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
    chainGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
    chainGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
@@ -270,13 +278,13 @@ namespace VoiceStudio {
    workspace.Controls.Add(chainCard, 0, 0);
 
    // Right: Inspector + Compare Cards
-   var rightCol = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(4, 0, 0, 0) };
+   var rightCol = new SmoothTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(4, 0, 0, 0) };
    rightCol.RowStyles.Add(new RowStyle(SizeType.Percent, 54));
    rightCol.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
 
    // Right Top: Selected Effect
    inspectorCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(14), Margin = new Padding(0, 0, 0, 8) };
-   var insGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+   var insGrid = new SmoothTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
    insGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
    insGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
    insGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
@@ -295,7 +303,7 @@ namespace VoiceStudio {
    selTitleBox.Controls.Add(selMetaLbl); selTitleBox.Controls.Add(selNameLbl);
    insGrid.Controls.Add(selTitleBox, 0, 1);
 
-   var selActions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0, 2, 0, 2) };
+   var selActions = new SmoothTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0, 2, 0, 2) };
    selActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
    selActions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
    editBtn = new DarkButton { Text = "Open Editor", Dock = DockStyle.Fill, Height = 32, Variant = DarkButtonVariant.Accent, Margin = new Padding(0, 0, 6, 0) };
@@ -333,7 +341,7 @@ namespace VoiceStudio {
 
    // Right Bottom: Listen & Compare
    compareCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(14), Margin = new Padding(0) };
-   var cmpGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+   var cmpGrid = new SmoothTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
    cmpGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
    cmpGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
    cmpGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -1184,12 +1192,12 @@ namespace VoiceStudio {
   void SaveStartupSafe() { try { SaveStartup(); } catch (Exception ex) { statusLbl.Text = "Could not save startup settings: " + ex.Message; } }
 
   void HideToTray() {
-   SaveStartupSafe();
-   PersistSessionQuiet();
+   // Keep ShowInTaskbar=true so WinForms does not destroy/recreate every child HWND on restore.
    foreach (var p in chain.Nodes) p.CloseEditor();
-   ShowInTaskbar = false;
    Hide();
    timer.Interval = 1000;
+   SaveStartupSafe();
+   PersistSessionQuiet();
    if (!trayNotice) {
     trayNotice = true;
     tray.ShowBalloonTip(3000, "Voice Studio", engine != null ? "Audio keeps running. Double-click this icon to open; right-click to exit." : "Hidden in the system tray. Audio is stopped. Double-click to open.", ToolTipIcon.Info);
@@ -1197,10 +1205,13 @@ namespace VoiceStudio {
   }
 
   internal void RestoreFromTray() {
+   SuspendLayout();
    ShowInTaskbar = true;
    Show();
    WindowState = FormWindowState.Normal;
    timer.Interval = 33;
+   ResumeLayout(true);
+   Update();
    Activate();
   }
 
