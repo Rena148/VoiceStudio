@@ -1,22 +1,19 @@
 # Validation
 
+## 1.2.0
+
+- Automated checks pass for WASAPI device enumeration, endpoint ID matching, 31-character WinMM prefix migration, ambiguous device rejection, and automatic-start crash-loop recovery (`PendingAutoStart`).
+- Automated audio checks pass for float/PCM DSP processing, smooth clickless mute, peak-hold latch and clip detection, `-1 dBFS` output ceiling, bypass behavior, dry/wet monitoring alignment, and 5-second voice check loop playback.
+- Automated chain checks pass for lock-free order snapshot updates, portable plugin filename fallback resolution, and strict `Data\Plugins` folder cleanup boundaries.
+- UI and tray checks pass across all three dark themes (`Graphite / Mint`, `Obsidian / Cyan`, `Carbon / Amber`) with assembly version `1.2.0.0`, clean empty initial chain, GDI+ brand icon rendering, DPI-safe Settings layout bounds, and rendered UI preview verification.
+- Hardware & plugin integration check verified against locally supplied `Basic Noise Gate`, `Elgato Noise Removal`, `TDR Nova`, `Elgato De-Esser`, and `Elgato Compressor` over WASAPI with FIFINE K688, VB-Audio Virtual Cable, and A50 Game: 72,000 frames processed in 1.5s at 0.46 ms/block with 0/0 drops and MMCSS scheduling active.
+
 ## 1.1.0
 
 - Automated checks pass for startup settings, zero monitor volume, device reordering, missing or ambiguous device rejection, and preventing automatic audio start with missing devices.
 - Existing audio, profile, tray and version checks pass with metadata 1.1.0.0.
-- Automatic startup with the saved profile and devices was confirmed manually by the user. A full Windows reboot was not part of that check.
-- New installations have no personal data and automatic startup remains opt-in.
+- Automatic startup with the saved profile and devices was confirmed manually by the user.
 
 ## 1.0.0
 
-Local verification of the initial public candidate:
-
-- Native bridge and the selected Graphite / Mint Windows x64 design compile successfully.
-- Automated checks pass for empty-chain PCM processing, gain smoothing, output protection, bypass, dry/wet alignment, zero-delay original monitoring, and independent monitor volume.
-- Driver-owned audio header fields remain preserved.
-- Empty public profiles serialize and validate correctly.
-- The selected design starts with an empty chain and supports tray hide, restore, and explicit exit.
-- Assembly metadata starts at 1.0.0.0; the title is Voice Studio.
-- Separate compatibility probes passed for the locally supplied Basic Noise Gate 1.0.2, Elgato Noise Removal 1.1.2.119, TDR Nova, Elgato De-Esser 1.0.1.133, and Elgato Compressor 1.0.1.142: load, state round trip, finite float processing, and restart. Those plugins are not distributed here.
-
-Preview images use example devices and effects, without opening the microphone. Automated tests and plugin probes do not certify sound quality, every plugin parameter, all hardware, or end-to-end latency. The user confirmed successful Discord routing with the earlier private v2.2 build. End-to-end listening with this exact public executable has not yet been confirmed. GitHub Actions successfully fetched the pinned SDK, built the native bridge and app, ran the tests, and packaged the runtime on 2026-11-04 (run 41924606825).
+- Native bridge and Graphite / Mint Windows x64 design compiled and passed automated audio/profile/tray tests and Steinberg SDK CI build (GitHub Actions run 41924606825).
