@@ -20,59 +20,59 @@ namespace VoiceStudio {
 
   [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IMMDeviceEnumerator {
-   int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
-   int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
-   int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+   [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+   [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
+   [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
   }
 
   [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IMMDeviceCollection {
-   int GetCount(out uint count);
-   int Item(uint index, out IMMDevice device);
+   [PreserveSig] int GetCount(out uint count);
+   [PreserveSig] int Item(uint index, out IMMDevice device);
   }
 
   [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IMMDevice {
-   int Activate(ref Guid iid, uint clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
-   int OpenPropertyStore(int access, out IPropertyStore props);
-   int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
-   int GetState(out uint state);
+   [PreserveSig] int Activate(ref Guid iid, uint clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+   [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore props);
+   [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+   [PreserveSig] int GetState(out uint state);
   }
 
   [ComImport, Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IPropertyStore {
-   int GetCount(out uint count);
-   int GetAt(uint index, out PropertyKey key);
-   int GetValue(ref PropertyKey key, out PropVariant val);
+   [PreserveSig] int GetCount(out uint count);
+   [PreserveSig] int GetAt(uint index, out PropertyKey key);
+   [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant val);
   }
 
   [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IAudioClient {
-   int Initialize(int shareMode, uint streamFlags, long hnsBufferDuration, long hnsPeriodicity, IntPtr pFormat, IntPtr audioSessionGuid);
-   int GetBufferSize(out uint numBufferFrames);
-   int GetStreamLatency(out long phnsLatency);
-   int GetCurrentPadding(out uint numPaddingFrames);
-   int IsFormatSupported(int shareMode, IntPtr pFormat, out IntPtr ppClosestMatch);
-   int GetMixFormat(out IntPtr ppDeviceFormat);
-   int GetDevicePeriod(out long defaultPeriod, out long minPeriod);
-   int Start();
-   int Stop();
-   int Reset();
-   int SetEventHandle(IntPtr eventHandle);
-   int GetService(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+   [PreserveSig] int Initialize(int shareMode, uint streamFlags, long hnsBufferDuration, long hnsPeriodicity, IntPtr pFormat, IntPtr audioSessionGuid);
+   [PreserveSig] int GetBufferSize(out uint numBufferFrames);
+   [PreserveSig] int GetStreamLatency(out long phnsLatency);
+   [PreserveSig] int GetCurrentPadding(out uint numPaddingFrames);
+   [PreserveSig] int IsFormatSupported(int shareMode, IntPtr pFormat, out IntPtr ppClosestMatch);
+   [PreserveSig] int GetMixFormat(out IntPtr ppDeviceFormat);
+   [PreserveSig] int GetDevicePeriod(out long defaultPeriod, out long minPeriod);
+   [PreserveSig] int Start();
+   [PreserveSig] int Stop();
+   [PreserveSig] int Reset();
+   [PreserveSig] int SetEventHandle(IntPtr eventHandle);
+   [PreserveSig] int GetService(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
   }
 
   [ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IAudioCaptureClient {
-   int GetBuffer(out IntPtr ppData, out uint numFramesToRead, out uint flags, out ulong devPos, out ulong qpcPos);
-   int ReleaseBuffer(uint numFramesRead);
-   int GetNextPacketSize(out uint numFramesInNextPacket);
+   [PreserveSig] int GetBuffer(out IntPtr ppData, out uint numFramesToRead, out uint flags, out ulong devPos, out ulong qpcPos);
+   [PreserveSig] int ReleaseBuffer(uint numFramesRead);
+   [PreserveSig] int GetNextPacketSize(out uint numFramesInNextPacket);
   }
 
   [ComImport, Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IAudioRenderClient {
-   int GetBuffer(uint numFramesRequested, out IntPtr ppData);
-   int ReleaseBuffer(uint numFramesWritten, uint flags);
+   [PreserveSig] int GetBuffer(uint numFramesRequested, out IntPtr ppData);
+   [PreserveSig] int ReleaseBuffer(uint numFramesWritten, uint flags);
   }
 
   [StructLayout(LayoutKind.Sequential)]
@@ -231,24 +231,28 @@ namespace VoiceStudio {
      Marshal.ThrowExceptionForHR(capture.GetBuffer(out data, out frames, out flags, out devPos, out qpcPos));
      try {
       int n = (int)frames;
-      int needed = n * channels;
-      if (scratch.Length < needed) scratch = new float[Math.Max(needed, scratch.Length * 2)];
       bool silent = (flags & BufferSilent) != 0 || data == IntPtr.Zero;
-      if (!silent && needed > 0) Marshal.Copy(data, scratch, 0, needed);
       int room = Math.Max(0, freeSpace - totalRead);
       int accepted = Math.Min(n, room);
       droppedFrames += (n - accepted);
-      for (int i = 0; i < accepted; i++) {
-       float sample = 0f;
-       if (!silent) {
-        sample = channels == 1 ? scratch[i] : 0.5f * (scratch[i * 2] + scratch[i * 2 + 1]);
-       }
-       ring[(writeOffset + i) % ringLen] = sample;
+      int first = Math.Min(accepted, ringLen - writeOffset);
+      if (silent) {
+       Array.Clear(ring, writeOffset, first);
+       if (first < accepted) Array.Clear(ring, 0, accepted - first);
+      } else if (channels == 1) {
+       Marshal.Copy(data, ring, writeOffset, first);
+       if (first < accepted) Marshal.Copy(IntPtr.Add(data, first * sizeof(float)), ring, 0, accepted - first);
+      } else {
+       int needed = accepted * 2;
+       if (scratch.Length < needed) scratch = new float[needed];
+       Marshal.Copy(data, scratch, 0, needed);
+       for (int i = 0; i < accepted; i++)
+        ring[(writeOffset + i) % ringLen] = 0.5f * (scratch[i * 2] + scratch[i * 2 + 1]);
       }
       writeOffset = (writeOffset + accepted) % ringLen;
       totalRead += accepted;
      } finally {
-      capture.ReleaseBuffer(frames);
+      Marshal.ThrowExceptionForHR(capture.ReleaseBuffer(frames));
      }
     }
     return totalRead;
@@ -291,7 +295,7 @@ namespace VoiceStudio {
      if (prefill > 0) {
       IntPtr p;
       Marshal.ThrowExceptionForHR(render.GetBuffer(prefill, out p));
-      render.ReleaseBuffer(prefill, BufferSilent);
+      Marshal.ThrowExceptionForHR(render.ReleaseBuffer(prefill, BufferSilent));
      }
     } catch { Dispose(); throw; }
    }
@@ -300,6 +304,13 @@ namespace VoiceStudio {
     if (started) return;
     Marshal.ThrowExceptionForHR(client.Start());
     started = true;
+   }
+
+   public void Pause() {
+    if (!started) return;
+    Marshal.ThrowExceptionForHR(client.Stop());
+    started = false;
+    Marshal.ThrowExceptionForHR(client.Reset());
    }
 
    public bool WriteStereo(float[] samples, int frames) {

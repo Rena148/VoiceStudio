@@ -289,6 +289,7 @@ namespace VoiceStudio {
   public void ApplyTheme(UiTheme t) { theme = t; Invalidate(); }
 
   public void UpdateReading(float linearPeak, bool clipped) {
+   if (linearPeak <= 1e-6f && !clipped && levelDb <= -90 && peakDb <= -90 && clipHoldTicks == 0) return;
    double db = linearPeak <= 1e-6f ? -90 : 20.0 * Math.Log10(linearPeak);
    db = Math.Max(-90, Math.Min(0, db));
    if (db >= levelDb) levelDb = db;
@@ -562,6 +563,7 @@ namespace VoiceStudio {
 
  sealed class ChainRowItem {
   public string Name, Format;
+  public string Timing;
   public double LatencyMs;
   public bool Enabled;
  }
@@ -608,6 +610,18 @@ namespace VoiceStudio {
    selectedIndex = items.Count == 0 ? -1 : Math.Max(0, Math.Min(items.Count - 1, selectIdx));
    ClampScroll();
    Invalidate();
+  }
+
+  public void UpdateTimings(List<PluginNode> nodes, bool live) {
+   bool changed = false;
+   for (int i = 0; i < items.Count && i < nodes.Count; i++) {
+    var node = nodes[i];
+    string text = live && node.Enabled
+     ? String.Format("DSP {0:0.000} ms  ·  {1:0.0}%", node.ProcessMs, node.ProcessMs * 10)
+     : null;
+    if (items[i].Timing != text) { items[i].Timing = text; changed = true; }
+   }
+   if (changed) Invalidate();
   }
 
   int RowPitch { get { return RowHeight + RowGap; } }
@@ -758,7 +772,10 @@ namespace VoiceStudio {
      int nameLeft = pill.Right + 10;
      int rightReserve = 188;
      int nameW = Math.Max(40, r.Width - nameLeft - rightReserve);
-     TextRenderer.DrawText(g, item.Name, Font, new Rectangle(nameLeft, r.Y, nameW, r.Height), item.Enabled ? theme.Ink : theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+     int nameHeight = item.Timing == null ? r.Height : 27;
+     TextRenderer.DrawText(g, item.Name, Font, new Rectangle(nameLeft, r.Y, nameW, nameHeight), item.Enabled ? theme.Ink : theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+     if (item.Timing != null)
+      TextRenderer.DrawText(g, item.Timing, smallFont, new Rectangle(nameLeft, r.Y + 24, nameW, 19), theme.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
      // Format badge + latency
      var fmtRect = new Rectangle(r.Right - 186, r.Y + 14, 42, 20);

@@ -22,6 +22,7 @@ namespace VoiceStudio {
   // Routing & meters
   CardPanel routeCard, chainCard, inspectorCard, compareCard;
   DeviceSelector input = new DeviceSelector(), output = new DeviceSelector(), listen = new DeviceSelector();
+  AudioDeviceInfo[] captureDevices, renderDevices;
   Label inDbLbl, outDbLbl, monLabelBtn, refreshLbl, hintLbl;
   VuMeterBar inMeter = new VuMeterBar(), outMeter = new VuMeterBar(), monMeter = new VuMeterBar();
 
@@ -47,9 +48,14 @@ namespace VoiceStudio {
   StartupSettings startup = new StartupSettings();
   System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
   System.Windows.Forms.Timer autosaveTimer = new System.Windows.Forms.Timer();
+  System.Windows.Forms.Timer volumeSaveTimer = new System.Windows.Forms.Timer();
   System.Windows.Forms.Timer startupRetry;
+  System.Windows.Forms.Timer reconnectTimer;
+  readonly Stopwatch captureWatch = new Stopwatch();
+  long lastFrames;
   int startupAttempts;
   DateTime autoStartMarkedUtc;
+  readonly Stopwatch timingRefresh = Stopwatch.StartNew();
   bool startupReady, sessionRestored, dirty, importing, exitRequested, released, trayNotice;
   bool muted, bypassAll;
   string profileName = "Last session", activeProfilePath;
@@ -89,14 +95,17 @@ namespace VoiceStudio {
 
    timer.Interval = 33;
    timer.Tick += delegate { TickAudio(); };
-   timer.Start();
+   volumeSaveTimer.Interval = 350;
+   volumeSaveTimer.Tick += delegate { SaveStartupSafe(); };
 
    autosaveTimer.Interval = 1500;
    autosaveTimer.Tick += delegate { autosaveTimer.Stop(); PersistSessionQuiet(); };
 
    Resize += delegate {
     timer.Interval = (!Visible || WindowState == FormWindowState.Minimized) ? 1000 : 33;
+    UpdateProfiling();
    };
+   VisibleChanged += delegate { UpdateProfiling(); };
    FormClosing += OnClosing;
    Shown += delegate {
     UiTheme.ApplyDarkTitleBar(Handle);
@@ -106,7 +115,6 @@ namespace VoiceStudio {
 
    if (!preview) {
     InitializeTray();
-    RefreshDevices();
    } else {
     trayIcon = BuildAppIcon();
     Icon = trayIcon;
@@ -183,7 +191,10 @@ namespace VoiceStudio {
    muteBtn = new DarkButton { Text = "Mute", Width = 78, Height = 34, Margin = new Padding(0, 0, 6, 0) };
    muteBtn.Click += delegate { ToggleMute(); };
    startBtn = new DarkButton { Text = "Start audio", Width = 122, Height = 34, Variant = DarkButtonVariant.Accent, ShowDot = true, Margin = new Padding(0) };
-   startBtn.Click += delegate { SafeAction(Toggle); };
+   startBtn.Click += delegate {
+    if (reconnectTimer != null) { CancelReconnect(); SetRunning(false); statusLbl.Text = "Reconnection cancelled."; }
+    else SafeAction(Toggle);
+   };
    actions.Controls.AddRange(new Control[] { profilesBtn, saveBtn, settingsBtn, muteBtn, startBtn });
    header.Controls.Add(actions, 1, 0);
    root.Controls.Add(header, 0, 0);
@@ -370,7 +381,7 @@ namespace VoiceStudio {
     int v = (int)Math.Round(volSlider.Value);
     volReadoutLbl.Text = v == 0 ? "0% (Muted)" : v + "%";
     Publish();
-    SaveStartupSafe();
+    if (startupReady) { volumeSaveTimer.Stop(); volumeSaveTimer.Start(); }
    };
    volBox.Controls.Add(volSlider);
    volBox.Controls.Add(volHdr);
@@ -453,7 +464,7 @@ namespace VoiceStudio {
   void UpdateActionColors() {
    startBtn.Variant = engine != null ? DarkButtonVariant.ActiveOutline : DarkButtonVariant.Accent;
    startBtn.DotColor = engine != null ? theme.Accent : theme.AccentInk;
-   startBtn.Text = engine != null ? "Stop audio" : "Start audio";
+   startBtn.Text = reconnectTimer != null ? "Cancel retry" : engine != null ? "Stop audio" : "Start audio";
 
    muteBtn.Variant = muted ? DarkButtonVariant.DangerOutline : DarkButtonVariant.Standard;
    muteBtn.Text = muted ? "Muted" : "Mute";
@@ -503,18 +514,18 @@ namespace VoiceStudio {
      : "Ready. Your saved plugin chain is restored.";
    } catch (Exception ex) {
     MessageBox.Show(this, ex.Message, "Voice Studio", MessageBoxButtons.OK, MessageBoxIcon.Error);
-    statusLbl.Text = "Could not restore the session. Load another profile or add your plugins.";
+    statusLbl.Text = "Last session kept intact. Load a profile or add your missing plugins.";
     UpdateList(0);
    }
   }
 
   void PopulatePreview() {
    var previewNames = new[] {
-    new ChainRowItem { Name = "Simple Noise Gate", Format = "VST3", LatencyMs = 0.0, Enabled = true },
-    new ChainRowItem { Name = "Elgato Noise Removal", Format = "VST3", LatencyMs = 10.0, Enabled = true },
-    new ChainRowItem { Name = "TDR Nova", Format = "VST2", LatencyMs = 0.0, Enabled = true },
-    new ChainRowItem { Name = "Elgato De-Esser", Format = "VST3", LatencyMs = 0.0, Enabled = true },
-    new ChainRowItem { Name = "Elgato Compressor", Format = "VST3", LatencyMs = 0.0, Enabled = true }
+    new ChainRowItem { Name = "Simple Noise Gate", Format = "VST3", LatencyMs = 2.0, Timing = "DSP 0.016 ms  ·  0.2%", Enabled = true },
+    new ChainRowItem { Name = "Elgato Noise Removal", Format = "VST3", LatencyMs = 0.0, Timing = "DSP 0.177 ms  ·  1.8%", Enabled = true },
+    new ChainRowItem { Name = "TDR Nova", Format = "VST3", LatencyMs = 3.8, Timing = "DSP 0.104 ms  ·  1.0%", Enabled = true },
+    new ChainRowItem { Name = "Elgato De-Esser", Format = "VST3", LatencyMs = 0.0, Timing = "DSP 0.131 ms  ·  1.3%", Enabled = true },
+    new ChainRowItem { Name = "Elgato Compressor", Format = "VST3", LatencyMs = 0.0, Timing = "DSP 0.011 ms  ·  0.1%", Enabled = true }
    };
    input.SetItems(new object[] { "Microphone (FIFINE K688 USB)" }, 0);
    output.SetItems(new object[] { "Preview only", "CABLE Input (VB-Audio Virtual Cable)" }, 1);
@@ -524,8 +535,8 @@ namespace VoiceStudio {
    routeSummaryLbl.Text = "FIFINE K688 USB  >>  5 effects  >>  CABLE Input";
    chainCountLbl.Text = "Top to bottom  ·  5/5 active";
    selNameLbl.Text = "TDR Nova";
-   selFormatBadge.Text = "VST2";
-   selMetaLbl.Text = "Active  ·  0.0 ms latency  ·  Live changes apply immediately";
+   selFormatBadge.Text = "VST3";
+   selMetaLbl.Text = "Active  ·  3.8 ms latency  ·  Live changes apply immediately";
    inMeter.UpdateReading(0.12f, false);
    outMeter.UpdateReading(0.24f, false);
    monMeter.UpdateReading(0.06f, false);
@@ -533,7 +544,7 @@ namespace VoiceStudio {
    outDbLbl.Text = "-12.1 dB";
    volSlider.Value = 25;
    abToggle.LeftSelected = false;
-   dspFooterLbl.Text = "Live  |  WASAPI 48 kHz  |  DSP 0.94 ms  |  Drops 0/0";
+   dspFooterLbl.Text = "DSP 0.45 ms  |  Delay 280 smp  |  Drops 0/0";
    statusLbl.Text = "Design preview - sample devices and effects. No microphone or plugin is loaded.";
    hintLbl.Text = "WASAPI Low-Latency route: microphone > 5 effects > CABLE Input. A/B monitoring stays private.";
    editBtn.Enabled = bypassPluginBtn.Enabled = removeBtn.Enabled = true;
@@ -601,11 +612,11 @@ namespace VoiceStudio {
   void RemoveSelected() {
    if (engine != null || Selected == null) return;
    int i = chainList.SelectedIndex;
-   chain.RemoveAndCleanup(i, AppPaths.Plugins);
+   chain.Remove(i);
    MarkDirty();
    UpdateList(i);
    ScheduleSessionSave();
-   statusLbl.Text = "Plugin removed and unused local plugin files cleaned up.";
+   statusLbl.Text = "Removed from this chain. Plugin files kept for saved profiles.";
   }
 
   void AddPluginFlow() {
@@ -698,28 +709,29 @@ namespace VoiceStudio {
    var prevOut = output.SelectedItem as AudioDeviceInfo;
    var prevMon = listen.SelectedItem as AudioDeviceInfo;
 
-   var capDevices = AudioEngine.Devices(true, backend);
-   var renDevices = AudioEngine.Devices(false, backend);
+   captureDevices = AudioEngine.Devices(true, backend).ToArray();
+   renderDevices = AudioEngine.Devices(false, backend).ToArray();
 
-   var inObjs = capDevices.Cast<object>().ToArray();
-   int inIdx = prevIn != null ? StartupSettings.FindDevice(capDevices.ToArray(), prevIn.Id, prevIn.Name) : -1;
-   if (inIdx < 0) {
-    for (int i = 0; i < capDevices.Count; i++) {
-     if (capDevices[i].Name.ToLowerInvariant().Contains("fifine")) { inIdx = i; break; }
+   int inIdx = prevIn != null ? StartupSettings.FindDevice(captureDevices, prevIn.Id, prevIn.Name) : -1;
+   if (prevIn == null) {
+    for (int i = 0; i < captureDevices.Length; i++) {
+     if (captureDevices[i].Name.IndexOf("fifine", StringComparison.OrdinalIgnoreCase) >= 0) { inIdx = i; break; }
     }
-    if (inIdx < 0 && capDevices.Count > 0) inIdx = 0;
+    if (inIdx < 0 && captureDevices.Length > 0) inIdx = 0;
    }
-   input.SetItems(inObjs, inIdx);
+   input.SetItems(captureDevices, inIdx);
 
    var outList = new List<object> { "Preview only" };
-   outList.AddRange(renDevices.Cast<object>());
-   int outIdx = prevOut != null ? StartupSettings.FindDevice(renDevices.ToArray(), prevOut.Id, prevOut.Name) : -1;
+   outList.AddRange(renderDevices);
+   int outIdx = prevOut != null ? StartupSettings.FindDevice(renderDevices, prevOut.Id, prevOut.Name) : -1;
    output.SetItems(outList, outIdx >= 0 ? outIdx + 1 : 0);
 
    var monList = new List<object> { "Off - choose headphones" };
-   monList.AddRange(renDevices.Cast<object>());
-   int monIdx = prevMon != null ? StartupSettings.FindDevice(renDevices.ToArray(), prevMon.Id, prevMon.Name) : -1;
-   listen.SetItems(monList, monIdx >= 0 ? monIdx + 1 : 0);
+   monList.AddRange(renderDevices);
+   bool reconnect = listen.SelectedIndex < 0 && startupReady;
+   int monIdx = prevMon != null ? StartupSettings.FindDevice(renderDevices, prevMon.Id, prevMon.Name)
+    : reconnect ? StartupSettings.FindDevice(renderDevices, startup.ListenId, startup.Listen) : -1;
+   listen.SetItems(monList, monIdx >= 0 ? monIdx + 1 : (reconnect || prevMon != null ? -1 : 0));
 
    UpdateRoute();
   }
@@ -731,12 +743,12 @@ namespace VoiceStudio {
    var monDev = listen.SelectedItem as AudioDeviceInfo;
    bool sameOut = outDev != null && monDev != null && ((!String.IsNullOrEmpty(outDev.Id) && outDev.Id == monDev.Id) || (o >= 0 && o == l));
    bool valid = input.SelectedIndex >= 0 && (o >= 0 || l >= 0) && !sameOut;
-   startBtn.Enabled = !importing && (engine != null || valid);
+   startBtn.Enabled = !importing && (reconnectTimer != null || engine != null || valid);
    abToggle.Enabled = l >= 0;
    volSlider.Enabled = l >= 0;
 
    if (engine != null) {
-    hintLbl.Text = String.Format("Live ({0}). Stop audio to switch devices or add/remove plugins.", startup.ParsedBackend == AudioBackend.Wasapi ? "WASAPI Low-Latency" : "WinMM Legacy");
+    hintLbl.Text = String.Format("Live ({0})   ·   DSP % is each effect's share of a 10 ms block. Switch profiles live from Profiles.", engine.ActiveBackend == AudioBackend.Wasapi ? "WASAPI" : "WinMM");
    } else if (sameOut) {
     hintLbl.Text = "Choose different devices for app output and listening, or select Preview only.";
    } else if (l < 0) {
@@ -766,10 +778,12 @@ namespace VoiceStudio {
 
   void Publish() {
    if (engine != null) {
-    engine.Dsp.Config = new Settings { Gain = trimSlider.Value, Bypass = bypassAll };
+    var current = engine.Dsp.Config;
+    if (current.Gain != trimSlider.Value || current.Bypass != bypassAll)
+     engine.Dsp.Config = new Settings { Gain = trimSlider.Value, Bypass = bypassAll };
     engine.Dsp.Muted = muted;
     engine.Monitor.Wet = !abToggle.LeftSelected;
-    engine.Monitor.Volume = (float)volSlider.Value / 100f;
+    engine.SetMonitorVolume((float)volSlider.Value / 100f);
    }
    UpdateActionColors();
    if (trayMuteItem != null) trayMuteItem.Checked = muted;
@@ -787,6 +801,7 @@ namespace VoiceStudio {
   void ToggleBypassAll() {
    if (preview) return;
    bypassAll = !bypassAll;
+   UpdateProfiling();
    UpdateRouteSummary();
    Publish();
    SaveStartupSafe();
@@ -822,6 +837,9 @@ namespace VoiceStudio {
     autoStartMarkedUtc = DateTime.UtcNow;
     Publish();
     engine.Start(startup.ParsedBackend, inDev, outDev, monDev);
+    lastFrames = 0;
+    captureWatch.Restart();
+    CancelReconnect();
     SetRunning(true);
     statusLbl.Text = "Live (" + (startup.ParsedBackend == AudioBackend.Wasapi ? "WASAPI" : "WinMM") + ")";
     SaveStartupSafe();
@@ -834,34 +852,85 @@ namespace VoiceStudio {
   }
 
   void SetRunning(bool value) {
+   timer.Enabled = value;
    if (tray != null) {
     tray.Text = value ? "Voice Studio - audio running" : "Voice Studio - audio stopped";
     trayStatus.Text = value ? "Audio running" : "Audio stopped";
    }
-   input.Enabled = output.Enabled = listen.Enabled = profilesBtn.Enabled = addPluginBtn.Enabled = !value;
-   refreshLbl.Enabled = !value;
-   UpdateSelection();
+   input.Enabled = output.Enabled = listen.Enabled = addPluginBtn.Enabled = refreshLbl.Enabled = !value && reconnectTimer == null;
+   settingsBtn.Enabled = reconnectTimer == null;
+   UpdateProfiling();
+   UpdateList(chainList.SelectedIndex);
    UpdateRoute();
    UpdateActionColors();
   }
 
-  void Stop() {
+  void UpdateProfiling() {
+   if (preview || released) return;
+   chain.Measure = engine != null && Visible && WindowState != FormWindowState.Minimized && !bypassAll;
+   if (!chain.Measure) chainList.UpdateTimings(chain.Nodes, false);
+  }
+
+  void Stop(bool saveSession = true) {
    CancelStartupRetry();
+   CancelReconnect();
    if (engine != null) {
+    bool backendChanged = engine.ActiveBackend != startup.ParsedBackend;
     engine.VoiceLoop.Cancel();
     engine.Dispose();
+    CompleteSwitch(true);
     engine = null;
+    if (backendChanged) RefreshDevices();
    }
    SetRunning(false);
    inMeter.Reset(); outMeter.Reset(); monMeter.Reset();
    inDbLbl.Text = "-inf dB"; outDbLbl.Text = "-inf dB";
    dspFooterLbl.Text = "Idle  |  " + (startup.ParsedBackend == AudioBackend.Wasapi ? "WASAPI" : "WinMM") + " 48 kHz  |  Drops 0/0";
    statusLbl.Text = "Stopped";
-   PersistSessionQuiet();
+   if (saveSession) PersistSessionQuiet();
+  }
+
+  void CancelReconnect() {
+   if (reconnectTimer == null) return;
+   reconnectTimer.Stop();
+   reconnectTimer.Dispose();
+   reconnectTimer = null;
+  }
+
+  void BeginReconnect() {
+   Stop(false);
+   startup.PendingAutoStart = false;
+   reconnectTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+   reconnectTimer.Tick += delegate { RetryRoute(); };
+   reconnectTimer.Start();
+   SetRunning(false);
+   tray.Text = "Voice Studio - waiting for audio devices";
+   trayStatus.Text = "Reconnecting audio";
+   statusLbl.Text = "Audio device disconnected. Waiting for the saved devices...";
+  }
+
+  void RetryRoute() {
+   if (reconnectTimer == null || engine != null) return;
+   reconnectTimer.Interval = Math.Min(5000, reconnectTimer.Interval * 2);
+   try {
+    RefreshDevices();
+    if (!SelectRememberedDevices(true)) return;
+    Toggle();
+    statusLbl.Text = "Audio reconnected to your saved devices.";
+   } catch (Exception ex) {
+    statusLbl.Text = "Retrying saved audio devices. " + ex.Message;
+   }
   }
 
   void TickAudio() {
    if (engine == null) return;
+   CompleteSwitch(false);
+   long frames = System.Threading.Interlocked.Read(ref engine.CapturedFrames);
+   if (frames != lastFrames) { lastFrames = frames; captureWatch.Restart(); }
+   if (engine.DeviceLost || (engine.Error == null && captureWatch.ElapsedMilliseconds >= 3000)) {
+    BeginReconnect();
+    return;
+   }
    if (engine.Error != null) {
     string msg = engine.Error;
     Stop();
@@ -875,12 +944,17 @@ namespace VoiceStudio {
    }
 
    // Clear crash-guard marker once engine survives ~2.5 real seconds (even when minimized at 1s timer).
-   if (startup.PendingAutoStart && (DateTime.UtcNow - autoStartMarkedUtc).TotalSeconds >= 2.5) {
+   if (startup.PendingAutoStart && frames > 0 && (DateTime.UtcNow - autoStartMarkedUtc).TotalSeconds >= 2.5) {
     startup.PendingAutoStart = false;
     SaveStartupSafe();
    }
 
    if (!Visible || WindowState == FormWindowState.Minimized) return;
+
+   if (chain.Measure && timingRefresh.ElapsedMilliseconds >= 500) {
+    timingRefresh.Restart();
+    chainList.UpdateTimings(chain.Nodes, true);
+   }
 
    float inP, outP, monP; bool clipped;
    engine.ReadMeters(out inP, out outP, out monP, out clipped);
@@ -894,9 +968,8 @@ namespace VoiceStudio {
 
    if (engine.VoiceLoop.State != VoiceCheckState.Idle) UpdateActionColors();
 
-   string listenState = listen.SelectedIndex <= 0 ? "A/B off" : (volSlider.Value == 0 ? "Listen muted" : (abToggle.LeftSelected ? "A Original" : "B Processed"));
-   dspFooterLbl.Text = String.Format("{0}  |  DSP {1:0.00} ms  |  Delay {2} smp  |  Drops {3}/{4}",
-    listenState, engine.ProcessMs, engine.Dsp.PluginLatency, engine.Drops, engine.MonitorDrops);
+   dspFooterLbl.Text = String.Format("DSP {0:0.00} ms  |  Delay {1} smp  |  Drops {2}/{3}",
+    engine.ProcessMs, engine.Dsp.PluginLatency, engine.Drops, engine.MonitorDrops);
   }
 
   void MarkDirty() { dirty = true; UpdateProfileLabel(); }
@@ -908,12 +981,18 @@ namespace VoiceStudio {
    autosaveTimer.Start();
   }
 
+  void PersistSession() {
+   autosaveTimer.Stop();
+   if (preview || (!sessionRestored && chain.Nodes.Count == 0 && activeProfilePath == null)) return;
+   AppPaths.EnsureData();
+   string backup = sessionRestored ? null : Path.Combine(AppPaths.Data, "Last session - recovery " + Guid.NewGuid().ToString("N") + ".json");
+   chain.Snapshot(trimSlider.Value).Write(AppPaths.Session, backup);
+   sessionRestored = true;
+  }
+
   void PersistSessionQuiet() {
-   if (preview) return;
-   try {
-    AppPaths.EnsureData();
-    chain.Snapshot(trimSlider.Value).Write(AppPaths.Session);
-   } catch {}
+   try { PersistSession(); }
+   catch (Exception ex) { statusLbl.Text = "Could not save the last session: " + ex.Message; }
   }
 
   void SaveCurrentOrPrompt() {
@@ -953,7 +1032,6 @@ namespace VoiceStudio {
      foreach (string file in files) {
       string f = file;
       var item = new ToolStripMenuItem(Path.GetFileNameWithoutExtension(f)) {
-       Enabled = engine == null,
        Checked = String.Equals(f, activeProfilePath, StringComparison.OrdinalIgnoreCase)
       };
       item.Click += delegate { SafeAction(delegate { LoadProfileFromPath(f); }); };
@@ -962,7 +1040,7 @@ namespace VoiceStudio {
      menu.Items.Add(new ToolStripSeparator());
     }
    }
-   var loadOther = new ToolStripMenuItem("Load profile file...") { Enabled = engine == null };
+   var loadOther = new ToolStripMenuItem("Load profile file...");
    loadOther.Click += delegate { SafeAction(LoadProfileBrowse); };
    var saveAs = new ToolStripMenuItem("Save profile as...");
    saveAs.Click += delegate { SafeAction(SaveProfileAs); };
@@ -979,16 +1057,16 @@ namespace VoiceStudio {
   }
 
   void LoadProfileBrowse() {
-   if (engine != null) return;
    using (var d = new OpenFileDialog { InitialDirectory = Directory.Exists(AppPaths.Profiles) ? AppPaths.Profiles : AppPaths.Data, Filter = "Voice Studio profile (*.json)|*.json" }) {
     if (d.ShowDialog(this) == DialogResult.OK) LoadProfileFromPath(d.FileName);
    }
   }
 
   void LoadProfileFromPath(string file) {
-   if (engine != null) return;
+   if (engine != null && engine.Dsp.Pending != null) return;
    var p = ChainProfile.Read(file);
    if (p == null || p.Version != 2) {
+    if (engine != null) throw new InvalidDataException("Stop audio before importing a legacy Nova-only profile.");
     using (var f = File.OpenRead(file)) {
      var old = (Settings)new DataContractJsonSerializer(typeof(Settings)).ReadObject(f);
      old.Validate();
@@ -1002,15 +1080,51 @@ namespace VoiceStudio {
     }
    }
    var replacement = PluginChain.From(p);
-   chain.Dispose();
+   if (engine != null) {
+    try {
+     replacement.Start();
+     var change = new ProfileSwitch(replacement, p.Gain, file);
+     profilesBtn.Enabled = saveBtn.Enabled = chainList.Enabled = trimSlider.Enabled = editBtn.Enabled = bypassPluginBtn.Enabled = false;
+     statusLbl.Text = "Switching to " + Path.GetFileNameWithoutExtension(file) + "...";
+     engine.Dsp.Pending = change;
+    } catch { replacement.Dispose(); throw; }
+    return;
+   }
+   AdoptProfile(replacement, p.Gain, file);
+  }
+
+  // Called by the UI after the worker has finished with the previous chain,
+  // or after Dispose has joined the worker during shutdown.
+  void CompleteSwitch(bool stopped) {
+   var change = engine.Dsp.Pending;
+   if (change == null || (!change.Done && !stopped)) return;
+   profilesBtn.Enabled = saveBtn.Enabled = chainList.Enabled = trimSlider.Enabled = true;
+   if (!change.Done || change.Failure != null) {
+    engine.Dsp.Pending = null;
+    change.Next.Dispose();
+    UpdateSelection();
+    statusLbl.Text = change.Failure == null ? "Profile switch cancelled." : "Kept current profile. " + change.Failure.Message;
+    return;
+   }
+   var dsp = engine.Dsp;
+   if (stopped) engine = null;
+   AdoptProfile(change.Next, change.Gain, change.FileName);
+   dsp.Pending = null;
+  }
+
+  void AdoptProfile(PluginChain replacement, double gain, string file) {
+   var previous = chain;
    chain = replacement;
-   trimSlider.Value = p.Gain;
+   previous.Dispose();
+   trimSlider.Value = gain;
+   Publish();
+   UpdateProfiling();
    activeProfilePath = file;
    profileName = Path.GetFileNameWithoutExtension(file);
    dirty = false;
    UpdateList(0);
-   PersistSessionQuiet();
    statusLbl.Text = "Loaded profile '" + profileName + "'.";
+   ScheduleSessionSave();
   }
 
   void OpenSettings() {
@@ -1099,7 +1213,7 @@ namespace VoiceStudio {
     Publish();
     startupReady = true;
 
-    if (startup.Minimized && sessionRestored) { trayNotice = true; HideToTray(); }
+    if (startup.Minimized && sessionRestored) { trayNotice = true; HideToTray(false); }
 
     if (startup.AutoStart && sessionRestored) {
      if (startup.PendingAutoStart) {
@@ -1116,32 +1230,40 @@ namespace VoiceStudio {
     }
    } catch (Exception ex) {
     startupReady = false;
+    if (captureDevices == null || renderDevices == null) RefreshDevices();
     statusLbl.Text = "Could not restore startup settings: " + ex.Message;
     RestoreFromTray();
    }
   }
 
   bool ApplyRememberedDevices() {
-   if (String.IsNullOrEmpty(startup.Microphone) && String.IsNullOrEmpty(startup.MicrophoneId)) return false;
-   var capDevs = AudioEngine.Devices(true, startup.ParsedBackend).ToArray();
-   var renDevs = AudioEngine.Devices(false, startup.ParsedBackend).ToArray();
+   return SelectRememberedDevices(false);
+  }
 
-   input.SelectedIndex = StartupSettings.FindDevice(capDevs, startup.MicrophoneId, startup.Microphone);
+  bool SelectRememberedDevices(bool strict) {
+   if (String.IsNullOrEmpty(startup.Microphone) && String.IsNullOrEmpty(startup.MicrophoneId)) return false;
+   Func<AudioDeviceInfo[], string, string, int> match = StartupSettings.FindDevice;
+   if (strict) match = StartupSettings.FindExact;
+   // Match against the very same snapshot shown in the selectors.
+   input.SelectedIndex = match(captureDevices, startup.MicrophoneId, startup.Microphone);
 
    if (String.Equals(startup.Output, "Preview only", StringComparison.Ordinal)) output.SelectedIndex = 0;
    else {
-    int outHit = StartupSettings.FindDevice(renDevs, startup.OutputId, startup.Output);
+    int outHit = match(renderDevices, startup.OutputId, startup.Output);
     output.SelectedIndex = outHit >= 0 ? outHit + 1 : -1;
    }
 
    if (String.Equals(startup.Listen, "Off - choose headphones", StringComparison.Ordinal)) listen.SelectedIndex = 0;
    else {
-    int monHit = StartupSettings.FindDevice(renDevs, startup.ListenId, startup.Listen);
+    int monHit = match(renderDevices, startup.ListenId, startup.Listen);
     listen.SelectedIndex = monHit >= 0 ? monHit + 1 : -1;
    }
 
    UpdateRoute();
-   return input.SelectedIndex >= 0 && output.SelectedIndex >= 0 && listen.SelectedIndex >= 0 && startBtn.Enabled;
+   bool optionalMonitor = startup.Volume == 0 && output.SelectedIndex > 0;
+   return input.SelectedIndex >= 0 && output.SelectedIndex >= 0 && (listen.SelectedIndex >= 0 || optionalMonitor)
+    && (output.SelectedIndex > 0 || listen.SelectedIndex > 0)
+    && (output.SelectedIndex <= 0 || output.SelectedIndex != listen.SelectedIndex) && !importing;
   }
 
   void TryStartupAudio() {
@@ -1149,11 +1271,12 @@ namespace VoiceStudio {
    startupAttempts++;
    string failure = "Saved audio devices are not ready.";
    try {
-    RefreshDevices();
+    if (startupAttempts > 1) RefreshDevices();
     if (ApplyRememberedDevices()) {
      startup.PendingAutoStart = true;
      SaveStartupSafe();
      Toggle();
+     if (listen.SelectedIndex < 0) statusLbl.Text = "Live without muted headphones. Stop audio and refresh to reconnect them.";
      CancelStartupRetry();
      return;
     }
@@ -1172,14 +1295,17 @@ namespace VoiceStudio {
   void CancelStartupRetry() { if (startupRetry != null) { startupRetry.Stop(); startupRetry.Dispose(); startupRetry = null; } }
 
   void SaveStartup() {
+   volumeSaveTimer.Stop();
    if (preview || !startupReady) return;
-   if (input.SelectedIndex >= 0 && output.SelectedIndex >= 0 && listen.SelectedIndex >= 0) {
+   if (reconnectTimer == null && input.SelectedIndex >= 0 && output.SelectedIndex >= 0) {
     var inDev = input.SelectedItem as AudioDeviceInfo;
     var outDev = output.SelectedItem as AudioDeviceInfo;
     var monDev = listen.SelectedItem as AudioDeviceInfo;
     startup.Microphone = input.Text; startup.MicrophoneId = inDev != null ? inDev.Id : "";
     startup.Output = output.Text; startup.OutputId = outDev != null ? outDev.Id : "";
-    startup.Listen = listen.Text; startup.ListenId = monDev != null ? monDev.Id : "";
+    if (listen.SelectedIndex >= 0) {
+     startup.Listen = listen.Text; startup.ListenId = monDev != null ? monDev.Id : "";
+    }
    }
    startup.Volume = (int)Math.Round(volSlider.Value);
    startup.Wet = !abToggle.LeftSelected;
@@ -1191,13 +1317,12 @@ namespace VoiceStudio {
 
   void SaveStartupSafe() { try { SaveStartup(); } catch (Exception ex) { statusLbl.Text = "Could not save startup settings: " + ex.Message; } }
 
-  void HideToTray() {
+  void HideToTray(bool save = true) {
    // Keep ShowInTaskbar=true so WinForms does not destroy/recreate every child HWND on restore.
    foreach (var p in chain.Nodes) p.CloseEditor();
    Hide();
    timer.Interval = 1000;
-   SaveStartupSafe();
-   PersistSessionQuiet();
+   if (save) { SaveStartupSafe(); PersistSessionQuiet(); }
    if (!trayNotice) {
     trayNotice = true;
     tray.ShowBalloonTip(3000, "Voice Studio", engine != null ? "Audio keeps running. Double-click this icon to open; right-click to exit." : "Hidden in the system tray. Audio is stopped. Double-click to open.", ToolTipIcon.Info);
@@ -1228,8 +1353,8 @@ namespace VoiceStudio {
    try {
     startup.PendingAutoStart = false;
     SaveStartup();
-    Stop();
-    if (!preview) { AppPaths.EnsureData(); chain.Snapshot(trimSlider.Value).Write(AppPaths.Session); }
+    Stop(false);
+    PersistSession();
    } catch (Exception ex) {
     if (!shutdown) {
      RestoreFromTray();
@@ -1245,14 +1370,20 @@ namespace VoiceStudio {
    if (released) return;
    released = true;
    CancelStartupRetry();
+   CancelReconnect();
    autosaveTimer.Stop(); autosaveTimer.Dispose();
+   volumeSaveTimer.Stop(); volumeSaveTimer.Dispose();
    timer.Stop(); timer.Dispose();
    if (hotkeysRegistered && IsHandleCreated) {
     UnregisterHotKey(Handle, HotkeyMuteId);
     UnregisterHotKey(Handle, HotkeyBypassId);
     hotkeysRegistered = false;
    }
-   if (engine != null) { engine.Dispose(); engine = null; }
+   if (engine != null) {
+    engine.Dispose();
+    if (engine.Dsp.Pending != null) engine.Dsp.Pending.Next.Dispose();
+    engine = null;
+   }
    chain.Dispose();
    if (tray != null) { tray.Visible = false; tray.Dispose(); }
    if (profilesMenu != null) { profilesMenu.Dispose(); profilesMenu = null; }

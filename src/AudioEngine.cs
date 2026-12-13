@@ -43,10 +43,27 @@ namespace VoiceStudio {
   }
  }
 
+ // Prepared on the UI thread. Only the audio thread advances the transition.
+ sealed class ProfileSwitch {
+  public readonly PluginChain Next;
+  public readonly double Gain;
+  public readonly string FileName;
+  public readonly float[] Samples = new float[480];
+  public int Warmup;
+  public Exception Failure;
+  public volatile bool Done;
+
+  public ProfileSwitch(PluginChain next, double gain, string fileName) {
+   Next = next; Gain = gain; FileName = fileName;
+   Warmup = next.Latency;
+  }
+ }
+
  class Dsp {
   public volatile Settings Config = new Settings();
   public volatile bool Muted;
   public PluginChain Chain;
+  public volatile ProfileSwitch Pending;
   readonly float[] novaBuffer = new float[480];
   readonly float[] shortInFloat = new float[480];
   readonly float[] shortOutFloat = new float[960];
@@ -54,6 +71,8 @@ namespace VoiceStudio {
   public double InputPeak, OutputPeak;
   int inLatch, outLatch, clipLatch;
   double outGain = 1, muteGain = 1;
+  static readonly double Ceiling = Amp(-1);
+  bool firstBlock = true;
 
   public static double Db(double x) { return 20 * Math.Log10(Math.Max(1e-9, x)); }
   public static double Amp(double db) { return Math.Pow(10, db / 20); }
@@ -65,28 +84,58 @@ namespace VoiceStudio {
   }
 
   public void ProcessFloat(float[] inputMono, float[] outputStereo, int count) {
+   var change = Pending;
    Settings s = Config;
    double inP = 0, outP = 0;
    double targetMute = Muted ? 0.0 : 1.0;
+   if (firstBlock) { muteGain = targetMute; firstBlock = false; }
    for (int i = 0; i < count; i++) {
     float raw = inputMono[i];
     inP = Math.Max(inP, Math.Abs(raw));
-    muteGain += Math.Max(-1.0 / 240.0, Math.Min(1.0 / 240.0, targetMute - muteGain));
+    if (muteGain != targetMute)
+     muteGain += Math.Max(-1.0 / 240.0, Math.Min(1.0 / 240.0, targetMute - muteGain));
     novaBuffer[i] = (float)(raw * muteGain);
    }
    InputPeak = inP;
 
-   if (!s.Bypass && Chain != null) Chain.Process(novaBuffer, count);
+   if (change != null && !change.Done) {
+    if (s.Bypass) {
+     Chain = change.Next;
+     change.Done = true;
+    } else {
+     Array.Copy(novaBuffer, change.Samples, count);
+     if (Chain != null) Chain.Process(novaBuffer, count);
+     try {
+      change.Next.Process(change.Samples, count);
+      if (change.Warmup > 0) change.Warmup -= count;
+      else {
+       // Crossfade one block after the incoming chain fills its delay line.
+       for (int i = 0; i < count; i++) {
+        float mix = (i + 1f) / count;
+        novaBuffer[i] = novaBuffer[i] * (1 - mix) + change.Samples[i] * mix;
+       }
+       Chain = change.Next;
+       change.Done = true;
+      }
+     } catch (Exception ex) {
+      change.Failure = ex;
+      change.Done = true;
+     }
+    }
+   } else if (!s.Bypass && Chain != null) Chain.Process(novaBuffer, count);
    PluginLatency = s.Bypass || Chain == null ? 0 : Chain.Latency;
 
-   double ceiling = Amp(-1);
-   double targetGain = s.Bypass ? 1 : Amp(s.Gain);
+   double gain = change != null && change.Done && change.Failure == null ? change.Gain : s.Gain;
+   double targetGain = s.Bypass || gain == 0 ? 1 : Amp(gain);
    bool clipped = false;
    for (int i = 0; i < count; i++) {
-    outGain = .999 * outGain + .001 * targetGain;
+    if (outGain != targetGain) outGain = .999 * outGain + .001 * targetGain;
     double scaled = novaBuffer[i] * outGain;
-    if (Math.Abs(scaled) > ceiling) clipped = true;
-    float x = (float)Math.Max(-ceiling, Math.Min(ceiling, scaled));
+    if (Math.Abs(scaled) > Ceiling) {
+     clipped = true;
+     scaled = scaled < 0 ? -Ceiling : Ceiling;
+    }
+    float x = (float)scaled;
     outP = Math.Max(outP, Math.Abs(x));
     outputStereo[i * 2] = outputStereo[i * 2 + 1] = x;
    }
@@ -104,6 +153,10 @@ namespace VoiceStudio {
     output[i * 2] = output[i * 2 + 1] = s;
    }
   }
+ }
+
+ sealed class AudioDeviceException : InvalidOperationException {
+  public AudioDeviceException(string message) : base(message) {}
  }
 
  static class Native {
@@ -130,7 +183,7 @@ namespace VoiceStudio {
   [DllImport("winmm.dll")] public static extern uint waveOutReset(IntPtr h);
   [DllImport("winmm.dll")] public static extern uint waveInClose(IntPtr h);
   [DllImport("winmm.dll")] public static extern uint waveOutClose(IntPtr h);
-  public static void Check(uint code, string action) { if (code != 0) throw new InvalidOperationException(action + " (WinMM " + code + "). Check the device and its 48 kHz format."); }
+  public static void Check(uint code, string action) { if (code != 0) throw new AudioDeviceException(action + " (WinMM " + code + "). Check the device and its 48 kHz format."); }
  }
 
  class Block {
@@ -153,20 +206,32 @@ namespace VoiceStudio {
   public volatile bool Wet = true;
   public volatile float Volume = .25f;
 
-  public void ProcessFloat(float[] raw, float[] processedStereo, float[] destStereo, int count) {
+  // False means the fade has finished and no headphone buffer needs submitting.
+  public bool ProcessFloat(float[] raw, float[] processedStereo, float[] destStereo, int count) {
    double target = Wet ? 1 : 0, v = Volume;
+   if (v == 0 && volume == 0) {
+    // Keep dry history aligned across mute, including wraparound and A/B changes.
+    int first = Math.Min(count, delay.Length - position);
+    Array.Copy(raw, 0, delay, position, first);
+    if (first < count) Array.Copy(raw, first, delay, 0, count - first);
+    position = (position + count) % delay.Length;
+    blend += Math.Max(-count / 480.0, Math.Min(count / 480.0, target - blend));
+    Array.Clear(destStereo, 0, count * 2);
+    return false;
+   }
    int lag = Math.Max(0, Math.Min(delay.Length - 1, DelaySamples));
    const float ceiling = 0.8912509f; // -1 dBFS
    for (int i = 0; i < count; i++) {
-    float dry = lag == 0 ? raw[i] : delay[(position - lag + delay.Length) % delay.Length];
+    float dry = lag == 0 ? raw[i] : delay[(position - lag) & (delay.Length - 1)];
     delay[position] = raw[i];
-    position = (position + 1) % delay.Length;
+    position = (position + 1) & (delay.Length - 1);
     blend += Math.Max(-1.0 / 480, Math.Min(1.0 / 480, target - blend));
     volume += Math.Max(-1.0 / 480, Math.Min(1.0 / 480, v - volume));
     double sample = (dry * (1 - blend) + processedStereo[i * 2] * blend) * volume;
     float y = (float)Math.Max(-ceiling, Math.Min(ceiling, sample));
     destStereo[2 * i] = destStereo[2 * i + 1] = y;
    }
+   return true;
   }
 
   public void Process(short[] raw, short[] processed, short[] dest, int count) {
@@ -187,12 +252,12 @@ namespace VoiceStudio {
 
  sealed class VoiceCheckLoop {
   public const int MaxFrames = 48000 * 5;
-  readonly float[] buffer = new float[MaxFrames];
+  float[] buffer;
   readonly object sync = new object();
-  VoiceCheckState state = VoiceCheckState.Idle;
+  volatile VoiceCheckState state = VoiceCheckState.Idle;
   int length, cursor;
 
-  public VoiceCheckState State { get { lock (sync) return state; } }
+  public VoiceCheckState State { get { return state; } }
   public float Progress {
    get {
     lock (sync) {
@@ -204,6 +269,8 @@ namespace VoiceStudio {
   }
 
   public void StartRecording() {
+   // Allocate on the UI thread, only when a recording is requested.
+   if (buffer == null) buffer = new float[MaxFrames];
    lock (sync) { length = 0; cursor = 0; state = VoiceCheckState.Recording; }
   }
 
@@ -223,24 +290,23 @@ namespace VoiceStudio {
   }
 
   // Returns true when playing back the recorded loop (send-to-apps stays muted).
-  public bool ProcessBlock(float[] liveMicMono, float[] engineMono, int count) {
+  public bool ProcessBlock(float[] mono, int count) {
+   if (state == VoiceCheckState.Idle) return false;
    lock (sync) {
     if (state == VoiceCheckState.Recording) {
      int copy = Math.Min(count, MaxFrames - length);
-     if (copy > 0) { Array.Copy(liveMicMono, 0, buffer, length, copy); length += copy; }
-     Array.Copy(liveMicMono, 0, engineMono, 0, count);
+     if (copy > 0) { Array.Copy(mono, 0, buffer, length, copy); length += copy; }
      if (length >= MaxFrames) { cursor = 0; state = VoiceCheckState.Playing; }
      return false;
     }
     if (state == VoiceCheckState.Playing && length > 0) {
      for (int i = 0; i < count; i++) {
-      engineMono[i] = buffer[cursor];
+      mono[i] = buffer[cursor];
       cursor++;
       if (cursor >= length) cursor = 0;
      }
      return true;
     }
-    Array.Copy(liveMicMono, 0, engineMono, 0, count);
     return false;
    }
   }
@@ -253,7 +319,9 @@ namespace VoiceStudio {
   IntPtr input, output, monitor;
   readonly List<Block> inputs = new List<Block>(), outputs = new List<Block>(), monitors = new List<Block>();
   WasapiAudio.CaptureStream wasapiIn;
-  WasapiAudio.RenderStream wasapiOut, wasapiMon;
+  WasapiAudio.RenderStream wasapiOut;
+  volatile WasapiAudio.RenderStream wasapiMon;
+  string monitorId;
   Thread worker;
   volatile bool stop;
   int monitorLatch;
@@ -265,6 +333,7 @@ namespace VoiceStudio {
   public volatile float MonitorLevel, ProcessMs;
   public readonly Dsp Dsp = new Dsp();
   public volatile string Error, MonitorWarning;
+  public volatile bool DeviceLost;
   public volatile float InLevel, OutLevel;
   public int Drops;
   public volatile bool Running;
@@ -317,15 +386,32 @@ namespace VoiceStudio {
    else StartWinMm(inDev != null ? inDev.LegacyIndex : -1, outDev != null ? outDev.LegacyIndex : -1, monDev != null ? monDev.LegacyIndex : -1);
   }
 
+  public void SetMonitorVolume(float volume) {
+   // Open on the UI thread only when needed. Publish the initialized stream
+   // before the worker sees the nonzero volume.
+   if (volume > 0 && !String.IsNullOrEmpty(monitorId) && wasapiMon == null) {
+    try { wasapiMon = new WasapiAudio.RenderStream(monitorId); }
+    catch (COMException ex) {
+     if (wasapiOut == null) {
+      if (!Running) throw;
+      Error = "Headphone monitor unavailable (" + ex.Message + ").";
+      return;
+     }
+     MonitorWarning = "Headphone monitor unavailable (" + ex.Message + ").";
+    }
+   }
+   Monitor.Volume = volume;
+  }
+
   void StartWasapi(AudioDeviceInfo inDev, AudioDeviceInfo outDev, AudioDeviceInfo monDev) {
    try {
     if (inDev == null || String.IsNullOrEmpty(inDev.Id)) throw new InvalidOperationException("No WASAPI microphone selected.");
     wasapiIn = new WasapiAudio.CaptureStream(inDev.Id);
     if (outDev != null && !String.IsNullOrEmpty(outDev.Id)) wasapiOut = new WasapiAudio.RenderStream(outDev.Id);
-    if (monDev != null && !String.IsNullOrEmpty(monDev.Id)) wasapiMon = new WasapiAudio.RenderStream(monDev.Id);
+    monitorId = monDev != null ? monDev.Id : null;
+    SetMonitorVolume(Monitor.Volume);
     if (Dsp.Chain != null) Dsp.Chain.Start();
     if (wasapiOut != null) wasapiOut.Start();
-    if (wasapiMon != null) wasapiMon.Start();
     wasapiIn.Start();
     Running = true;
     worker = new Thread(LoopWasapi) { IsBackground = true, Name = "Voice Studio Audio (WASAPI)", Priority = ThreadPriority.AboveNormal };
@@ -353,7 +439,8 @@ namespace VoiceStudio {
    const int ringCap = 16384;
    float[] ring = new float[ringCap];
    int writePos = 0, readPos = 0, buffered = 0;
-   float[] rawMono = new float[480], engineMono = new float[480], dstStereo = new float[960], monStereo = new float[960], silenceStereo = new float[960];
+   float[] engineMono = new float[480], dstStereo = new float[960], monStereo = new float[960], silenceStereo = new float[960];
+   int silentBlocks = 0;
    Stopwatch timer = new Stopwatch();
    uint taskIndex = 0;
    IntPtr scheduling = Native.AvSetMmThreadCharacteristics("Audio", ref taskIndex);
@@ -368,14 +455,14 @@ namespace VoiceStudio {
      buffered += read;
      if (droppedCapture > 0) Interlocked.Increment(ref Drops);
      while (buffered >= 480 && !stop) {
-      for (int i = 0; i < 480; i++) {
-       rawMono[i] = ring[readPos];
-       readPos = (readPos + 1) % ringCap;
-      }
+      int first = Math.Min(480, ringCap - readPos);
+      Array.Copy(ring, readPos, engineMono, 0, first);
+      if (first < 480) Array.Copy(ring, 0, engineMono, first, 480 - first);
+      readPos = (readPos + 480) % ringCap;
       buffered -= 480;
       Interlocked.Add(ref CapturedFrames, 480);
 
-      bool isLoopPlaying = VoiceLoop.ProcessBlock(rawMono, engineMono, 480);
+      bool isLoopPlaying = VoiceLoop.ProcessBlock(engineMono, 480);
       timer.Restart();
       Dsp.ProcessFloat(engineMono, dstStereo, 480);
       timer.Stop();
@@ -388,25 +475,37 @@ namespace VoiceStudio {
        if (!wasapiOut.WriteStereo(appOut, 480)) Interlocked.Increment(ref Drops);
       }
 
-      if (wasapiMon != null) {
+      if (!String.IsNullOrEmpty(monitorId)) {
        Monitor.DelaySamples = Dsp.PluginLatency;
-       Monitor.ProcessFloat(engineMono, dstStereo, monStereo, 480);
-       float peak = 0f;
-       for (int i = 0; i < 960; i++) peak = Math.Max(peak, Math.Abs(monStereo[i]));
-       MonitorLevel = peak;
-       PeakLatch.UpdateMax(ref monitorLatch, peak);
+       bool audible = Monitor.ProcessFloat(engineMono, dstStereo, monStereo, 480);
+       var headphones = wasapiMon;
+       if (headphones == null) { MonitorLevel = 0; continue; }
        try {
-        if (!wasapiMon.WriteStereo(monStereo, 480)) Interlocked.Increment(ref MonitorDrops);
+        if (!audible) {
+         MonitorLevel = 0;
+         // Drain the final fade before pausing the 60 ms render buffer.
+         if (silentBlocks < 8 && ++silentBlocks == 8) headphones.Pause();
+         continue;
+        }
+        silentBlocks = 0;
+        float peak = 0f;
+        for (int i = 0; i < 960; i += 2) peak = Math.Max(peak, Math.Abs(monStereo[i]));
+        MonitorLevel = peak;
+        PeakLatch.UpdateMax(ref monitorLatch, peak);
+        headphones.Start();
+        if (!headphones.WriteStereo(monStereo, 480)) Interlocked.Increment(ref MonitorDrops);
         else Interlocked.Add(ref MonitorFrames, 480);
        } catch (COMException ex) {
+        if (wasapiOut == null) throw;
         MonitorWarning = "Headphone monitor disconnected (" + ex.Message + ").";
-        wasapiMon.Dispose();
+        headphones.Dispose();
         wasapiMon = null;
        }
       }
      }
     }
    } catch (Exception ex) {
+    DeviceLost = ex is COMException;
     Error = ex.Message;
    } finally {
     if (scheduling != IntPtr.Zero) Native.AvRevertMmThreadCharacteristics(scheduling);
@@ -432,7 +531,7 @@ namespace VoiceStudio {
 
   void LoopWinMm() {
    short[] src = new short[480], dst = new short[960], listen = new short[960], silence = new short[960];
-   float[] rawMono = new float[480], engineMono = new float[480], dstFloat = new float[960], listenFloat = new float[960];
+   float[] engineMono = new float[480], dstFloat = new float[960], listenFloat = new float[960];
    int index = 0, outIndex = 0, monitorIndex = 0;
    Stopwatch timer = new Stopwatch();
    uint taskIndex = 0;
@@ -446,8 +545,8 @@ namespace VoiceStudio {
      if (count == 0) { Native.Check(Native.waveInAddBuffer(input, b.Ptr, Block.Size), "Receive audio"); index = (index + 1) % inputs.Count; continue; }
      Interlocked.Add(ref CapturedFrames, count);
      Marshal.Copy(b.Data, src, 0, count);
-     for (int i = 0; i < count; i++) rawMono[i] = src[i] / 32768f;
-     bool isLoopPlaying = VoiceLoop.ProcessBlock(rawMono, engineMono, count);
+     for (int i = 0; i < count; i++) engineMono[i] = src[i] / 32768f;
+     bool isLoopPlaying = VoiceLoop.ProcessBlock(engineMono, count);
      timer.Restart();
      Dsp.ProcessFloat(engineMono, dstFloat, count);
      timer.Stop();
@@ -459,9 +558,8 @@ namespace VoiceStudio {
       dst[i * 2] = dst[i * 2 + 1] = y;
      }
      if (output != IntPtr.Zero && !Send(output, outputs, ref outIndex, isLoopPlaying ? silence : dst, count)) Interlocked.Increment(ref Drops);
-     if (monitor != IntPtr.Zero) {
-      Monitor.DelaySamples = Dsp.PluginLatency;
-      Monitor.ProcessFloat(engineMono, dstFloat, listenFloat, count);
+     Monitor.DelaySamples = Dsp.PluginLatency;
+     if (monitor != IntPtr.Zero && Monitor.ProcessFloat(engineMono, dstFloat, listenFloat, count)) {
       float peak = 0;
       for (int i = 0; i < count; i++) {
        float f = listenFloat[i * 2];
@@ -475,11 +573,14 @@ namespace VoiceStudio {
       if (queued.Submitted && (queued.Flags & 1) != 0) Interlocked.Increment(ref MonitorCompletedBuffers);
       if (!Send(monitor, monitors, ref monitorIndex, listen, count)) Interlocked.Increment(ref MonitorDrops);
       else Interlocked.Add(ref MonitorFrames, count);
-     }
+     } else MonitorLevel = 0;
      Native.Check(Native.waveInAddBuffer(input, b.Ptr, Block.Size), "Receive audio");
      index = (index + 1) % inputs.Count;
     }
-   } catch (Exception ex) { Error = ex.Message; }
+   } catch (Exception ex) {
+    DeviceLost = ex is AudioDeviceException;
+    Error = ex.Message;
+   }
    finally { if (scheduling != IntPtr.Zero) Native.AvRevertMmThreadCharacteristics(scheduling); MultimediaScheduled = false; Running = false; }
   }
 

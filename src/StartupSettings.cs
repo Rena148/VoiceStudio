@@ -57,6 +57,20 @@ namespace VoiceStudio {
    return result;
   }
 
+  // Runtime recovery must never pick a different endpoint with the same label.
+  internal static int FindExact(AudioDeviceInfo[] devices, string id, string name) {
+   bool useId = !String.IsNullOrEmpty(id);
+   if (!useId && String.IsNullOrEmpty(name)) return -1;
+   int found = -1;
+   for (int i = 0; i < devices.Length; i++) {
+    if (useId ? devices[i].Id == id : devices[i].Name == name) {
+     if (found >= 0) return -1;
+     found = i;
+    }
+   }
+   return found;
+  }
+
   // Never select a wrong or ambiguous device; safely migrate unique 31-char WinMM truncated names.
   internal static int FindDevice(AudioDeviceInfo[] devices, string savedId, string savedName) {
    if (devices == null || devices.Length == 0) return -1;

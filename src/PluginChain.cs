@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Linq;
+using System.Diagnostics;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
@@ -80,11 +81,11 @@ namespace VoiceStudio {
     return (ChainProfile)new DataContractJsonSerializer(typeof(ChainProfile)).ReadObject(f);
    }
   }
-  public void Write(string path) {
+  public void Write(string path, string backup = null) {
    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
    string temp = path + ".tmp";
    using (var f = File.Create(temp)) new DataContractJsonSerializer(typeof(ChainProfile)).WriteObject(f, this);
-   if (File.Exists(path)) File.Replace(temp, path, null);
+   if (File.Exists(path)) File.Replace(temp, path, backup);
    else File.Move(temp, path);
   }
  }
@@ -92,6 +93,7 @@ namespace VoiceStudio {
  sealed class PluginNode : IDisposable {
   public string Path, Name;
   public volatile bool Enabled = true;
+  public volatile float ProcessMs;
   public Vst3Host Vst3;
   public Vst2Host Vst2;
 
@@ -185,6 +187,7 @@ namespace VoiceStudio {
   public readonly List<PluginNode> Nodes = new List<PluginNode>();
   public readonly object Sync = new object();
   volatile PluginNode[] order = new PluginNode[0];
+  public volatile bool Measure;
   bool running;
 
   public void RebuildOrder() {
@@ -212,7 +215,17 @@ namespace VoiceStudio {
 
   public void Process(float[] data, int count) {
    var cur = order;
-   for (int i = 0; i < cur.Length; i++) if (cur[i].Enabled) cur[i].Process(data, count);
+   bool measure = Measure;
+   for (int i = 0; i < cur.Length; i++) {
+    var node = cur[i];
+    if (!node.Enabled) continue;
+    if (!measure) { node.Process(data, count); continue; }
+    long start = Stopwatch.GetTimestamp();
+    node.Process(data, count);
+    float ms = (float)((Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency);
+    float prev = node.ProcessMs;
+    node.ProcessMs = prev == 0 ? ms : prev + (ms - prev) * .05f;
+   }
   }
 
   public void Add(PluginNode node) {
@@ -229,41 +242,17 @@ namespace VoiceStudio {
    }
   }
 
-  public void RemoveAndCleanup(int index, string pluginsRoot) {
+  public void Remove(int index) {
    PluginNode victim;
-   string victimFolder;
-   bool sharedFolder = false;
    lock (Sync) {
+    if (running) throw new InvalidOperationException("Stop audio before removing a plugin.");
     if (index < 0 || index >= Nodes.Count) return;
     victim = Nodes[index];
-    victimFolder = GetManagedFolder(victim.Path, pluginsRoot);
     Nodes.RemoveAt(index);
     RebuildOrder();
-    if (victimFolder != null) {
-     foreach (var other in Nodes) {
-      if (String.Equals(GetManagedFolder(other.Path, pluginsRoot), victimFolder, StringComparison.OrdinalIgnoreCase)) {
-       sharedFolder = true; break;
-      }
-     }
-    }
    }
+   // Profiles outside Data/Profiles can also reference this portable copy.
    victim.Dispose();
-   if (victimFolder != null && !sharedFolder && Directory.Exists(victimFolder)) {
-    try { Directory.Delete(victimFolder, true); } catch {}
-   }
-  }
-
-  internal static string GetManagedFolder(string pluginPath, string pluginsRoot) {
-   if (String.IsNullOrWhiteSpace(pluginPath) || String.IsNullOrWhiteSpace(pluginsRoot)) return null;
-   string root = Path.GetFullPath(pluginsRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-   string abs = Path.GetFullPath(Path.IsPathRooted(pluginPath) ? pluginPath : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, pluginPath));
-   if (!abs.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
-   string rest = abs.Substring(root.Length + 1);
-   int sep = rest.IndexOfAny(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar });
-   string childName = sep > 0 ? rest.Substring(0, sep) : rest;
-   if (String.IsNullOrEmpty(childName)) return null;
-   string childFull = Path.Combine(root, childName);
-   return Directory.Exists(childFull) ? childFull : null;
   }
 
   public ChainProfile Snapshot(double gain) {

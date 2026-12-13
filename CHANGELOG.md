@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0 — 2026-12-12
+
+- Switch chain profiles while audio runs. The incoming chain fills its delay line before a one-block crossfade. A failed load keeps the previous chain.
+- Recover from device loss or stalled capture using the saved endpoint identity. Use **Cancel retry** to end recovery.
+- Show each active effect's average DSP time and percentage of the 10 ms block while the window is visible. Suspend measurements in the tray.
+
+## 1.2.1 — 2026-12-12
+
+- Skip silent headphone rendering after the fade. WASAPI opens headphones on demand at nonzero volume. Missing muted headphones no longer block a valid app output.
+- Allocate the five-second recorder only on first use. Reduce audio buffer copies, idle meter updates, device enumeration and settings writes.
+- Honor a saved microphone mute from the first sample and refresh the device list after switching audio backends.
+- Keep imported plugins when removing a chain entry. Preserve an unreadable last session when exiting and keep a recovery copy when replacing it.
+
 ## 1.2.0 — 2026-12-04
 
 - Redesigned lightweight native WinForms + GDI+ Studio Rack UI with dark native title bar (`dwmapi`), **Voice Pulse** vector brand icon across window/taskbar/tray/header, bordered cards, custom sliders, clickable per-plugin `ON/OFF` pills, quick editor/reorder buttons, and segmented A/B toggle.

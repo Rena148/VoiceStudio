@@ -12,17 +12,17 @@
     A lightweight, native Windows x64 VST2/VST3 microphone effect host — route processed speech to Discord or OBS and compare Original vs. Processed audio in real time, without heavy mixers or browser runtimes.
   </p>
   <p>
-    <a href="#releases--download"><img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-10b981?style=flat-square"></a>
+    <a href="#releases--download"><img alt="Version 1.3.0" src="https://img.shields.io/badge/version-1.3.0-10b981?style=flat-square"></a>
     <img alt="Platform: Windows x64" src="https://img.shields.io/badge/Windows_x64-.NET_4.8-1e293b?style=flat-square">
     <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3a3a3a?style=flat-square"></a>
     <img alt="No telemetry · Offline" src="https://img.shields.io/badge/offline-no_telemetry-16a34a?style=flat-square">
   </p>
   <p>
-    <a href="https://github.com/Rena148/VoiceStudio/releases/latest/download/VoiceStudio-v1.2.0-win-x64.zip"><img alt="Download VoiceStudio-v1.2.0-win-x64.zip" src="https://img.shields.io/badge/Download-VoiceStudio_v1.2.0_(win--x64.zip)-10b981?style=for-the-badge" height="40"></a>
-    <a href="https://github.com/Rena148/VoiceStudio/archive/refs/tags/v1.2.0.zip"><img alt="Download Source ZIP" src="https://img.shields.io/badge/Source_Archive-.zip-334155?style=for-the-badge" height="40"></a>
+    <a href="https://github.com/Rena148/VoiceStudio/releases/download/v1.3.0/VoiceStudio-v1.3.0-win-x64.zip"><img alt="Download VoiceStudio-v1.3.0-win-x64.zip" src="https://img.shields.io/badge/Download-VoiceStudio_v1.3.0_(win--x64.zip)-10b981?style=for-the-badge" height="40"></a>
+    <a href="https://github.com/Rena148/VoiceStudio/archive/refs/tags/v1.3.0.zip"><img alt="Download Source ZIP" src="https://img.shields.io/badge/Source_Archive-.zip-334155?style=for-the-badge" height="40"></a>
   </p>
   <p>
-    <sub>Portable Windows x64 package (~280 KB, zero installer) · <a href="#releases--download">All releases &amp; direct files</a></sub>
+    <sub>Portable Windows x64 package (~286 KiB, zero installer) · <a href="#releases--download">All releases &amp; direct files</a></sub>
   </p>
   <p>
     <a href="#features">Features</a> ·
@@ -62,7 +62,7 @@
     </td>
     <td width="25%" valign="top">
       <h3>🪶 Lightweight &amp; Tray-Ready</h3>
-      Pure WinForms + GDI+ and a tiny C++ VST3 bridge (~280 KB ZIP). Features 3 dark themes, global hotkeys, crash-safe Windows sign-in launch, and silent tray operation.
+      Pure WinForms + GDI+ and a tiny C++ VST3 bridge (~286 KiB ZIP). Features 3 dark themes, global hotkeys, crash-safe Windows sign-in launch, and silent tray operation.
     </td>
   </tr>
 </table>
@@ -75,16 +75,16 @@ Voice Studio is portable and requires **no installer** (Windows x64 with .NET Fr
 
 | Download option | What you get | Link |
 |---|---|---|
-| **Portable Windows x64 (Recommended)** | `VoiceStudio.exe`, `VstBridge.dll`, licenses, and quick start (~280 KB) | [`VoiceStudio-v1.2.0-win-x64.zip`](https://github.com/Rena148/VoiceStudio/releases/latest/download/VoiceStudio-v1.2.0-win-x64.zip) |
+| **Portable Windows x64 (Recommended)** | `VoiceStudio.exe`, `VstBridge.dll`, licenses, and quick start (~286 KiB) | [`VoiceStudio-v1.3.0-win-x64.zip`](https://github.com/Rena148/VoiceStudio/releases/download/v1.3.0/VoiceStudio-v1.3.0-win-x64.zip) |
 | **All Releases** | Release notes, checksums, and prior builds | [GitHub Releases](https://github.com/Rena148/VoiceStudio/releases) |
-| **Source Archive** | Full C# & C++ source code and test suite (MIT) | [`v1.2.0.zip`](https://github.com/Rena148/VoiceStudio/archive/refs/tags/v1.2.0.zip) |
+| **Source Archive** | Full C# & C++ source code and test suite (MIT) | [`v1.3.0.zip`](https://github.com/Rena148/VoiceStudio/archive/refs/tags/v1.3.0.zip) |
 
 > [!NOTE]
 > Fresh installations start with an empty chain. Third-party VST plugins, virtual audio cables (such as VB-CABLE), and personal presets are not bundled and keep their own publisher licenses.
 
 ## Quick start
 
-1. **Extract & launch:** Unzip [`VoiceStudio-v1.2.0-win-x64.zip`](https://github.com/Rena148/VoiceStudio/releases/latest/download/VoiceStudio-v1.2.0-win-x64.zip) into a permanent writable folder and open `VoiceStudio.exe`.
+1. **Extract & launch:** Unzip [`VoiceStudio-v1.3.0-win-x64.zip`](https://github.com/Rena148/VoiceStudio/releases/download/v1.3.0/VoiceStudio-v1.3.0-win-x64.zip) into a permanent writable folder and open `VoiceStudio.exe`.
 2. **Add effects:** Click **+ Add / Scan Plugins** to scan standard Windows VST2/VST3 folders (or drag and drop `.vst3` / `.dll` files straight onto the signal chain). Each plugin is verified in an isolated probe process before being added.
 3. **Route audio:**
    - **Input Microphone:** select your physical mic (e.g. FIFINE K688).
@@ -101,6 +101,9 @@ Voice Studio is portable and requires **no installer** (Windows x64 with .NET Fr
   <sub>Startup &amp; Engine Settings: sign-in launch, auto-start with 60s device retry, global hotkeys, audio backend, and live dark theme switcher.</sub>
 </p>
 
+- **Live profiles.** Open **Profiles** and choose a saved chain while audio runs. Save any edits you want to keep before switching. The new chain warms up and fades in over one block. Legacy Nova-only imports still require stopping audio.
+- **Per-effect timing.** The DSP line under each effect shows its smoothed processing time and share of a 10 ms audio block. The separate value beside the format is the effect's reported delay. Measurements pause in the tray.
+- **Reconnection.** After device loss or a capture stall, Voice Studio retries the saved WASAPI endpoint ID or unique WinMM name at intervals of 1, 2, 4 and then 5 seconds. If Windows assigns a new ID, choose **Cancel retry**, refresh the devices, select the correct microphone and start audio again.
 - **Inline chain control:** Toggle any effect **ON / OFF** directly in its card, click the sliders icon to open its native plugin editor, drag cards (or click ▲ / ▼) to reorder processing, and adjust **Output Trim** (`-24.0` to `+24.0 dB`).
 - **Test 5s Loop:** Click **Test 5s Loop** to record up to 5 seconds of raw speech and loop it continuously through your live plugins while tweaking EQ or compression — **Send to apps** automatically receives silence during loop playback so calls never hear your calibration.
 - **Tray & global hotkeys:** Use `Ctrl+Shift+M` to toggle **Mute** (smooth clickless fade) and `Ctrl+Shift+B` to toggle **Bypass all**, or control both directly from the tray menu.
@@ -135,7 +138,7 @@ Requirements: **Windows x64**, **Windows PowerShell 5.1**, **Git**, **Visual Stu
 ./scripts/package.ps1 -Design Graphite
 ```
 
-The SDK script pins official Steinberg VST3 commits. Native compilation uses the static C++ runtime (`/MT`), outputting to `dist/Graphite` and `artifacts/VoiceStudio-v1.2.0-win-x64.zip`. After the first native build, you can omit `-SdkRoot` to reuse the cached `VstBridge.dll`.
+The SDK script pins official Steinberg VST3 commits. Native compilation uses the static C++ runtime (`/MT`), outputting to `dist/Graphite` and `artifacts/VoiceStudio-v1.3.0-win-x64.zip`. After the first native build, you can omit `-SdkRoot` to reuse the cached `VstBridge.dll`.
 
 > [!IMPORTANT]
 > Automated tests validate DSP math, peak latching, voice loop playback, WASAPI enumeration, profile portability, tray lifecycle, and UI bounds, but do not certify every third-party plugin or hardware combination. Test live audio routing with your microphone and headphones after importing plugins.
